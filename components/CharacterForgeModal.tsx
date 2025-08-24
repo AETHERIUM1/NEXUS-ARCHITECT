@@ -33,7 +33,7 @@ const SliderInput = ({ label, value, onChange, helpText }: { label: string, valu
 
 
 export const CharacterForgeModal: React.FC<CharacterForgeModalProps> = ({ isOpen, onClose }) => {
-    const { getActiveApiKey, setSettingsModalOpen } = useContext(AppContext);
+    const { setSettingsModalOpen } = useContext(AppContext);
     const [rawCharacters, setRawCharacters] = useLocalStorage<Partial<AICharacter>[]>('nexus-characters', []);
     const characters = useMemo(() => rawCharacters.map(withDefaults), [rawCharacters]);
     const setAndPersistCharacters = (newCharacters: AICharacter[]) => {
@@ -184,14 +184,6 @@ export const CharacterForgeModal: React.FC<CharacterForgeModalProps> = ({ isOpen
     const handleSendMessage = async () => {
         if (!prompt.trim() || !activeCharacter || isLoading) return;
         
-        const apiKey = getActiveApiKey();
-        if (!apiKey) {
-            alert("No active Gemini API Key. Please add and select a key in Configuration.");
-            onClose();
-            setSettingsModalOpen(true);
-            return;
-        }
-
         const userMessage: Message = { role: MessageRole.USER, text: prompt };
         setChatHistory(prev => [...prev, userMessage]);
         setPrompt('');
@@ -223,7 +215,7 @@ export const CharacterForgeModal: React.FC<CharacterForgeModalProps> = ({ isOpen
         setChatHistory(prev => [...prev, modelMessage]);
 
         try {
-            const stream = getStreamingChatResponse([{ text: prompt }], systemInstruction, history, false, apiKey);
+            const stream = getStreamingChatResponse([{ text: prompt }], systemInstruction, history, false);
             let fullText = '';
             for await (const chunk of stream) {
                 fullText += chunk.text;
@@ -235,12 +227,16 @@ export const CharacterForgeModal: React.FC<CharacterForgeModalProps> = ({ isOpen
             }
         } catch (error) {
             console.error(error);
-            const errorMessage = error instanceof Error ? error.message : "An unknown error occurred.";
+            const errorMessage = error instanceof Error ? `System Error: ${error.message}` : "An unknown error occurred.";
             setChatHistory(prev => {
                 const newHistory = [...prev];
-                newHistory[newHistory.length - 1].text = `Error: ${errorMessage}`;
+                newHistory[newHistory.length - 1].text = errorMessage;
                 return newHistory;
             });
+            if (error instanceof Error && error.message.toLowerCase().includes("api key")) {
+                 onClose();
+                 setSettingsModalOpen(true);
+            }
         } finally {
             setIsLoading(false);
         }

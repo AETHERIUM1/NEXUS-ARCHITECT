@@ -1,5 +1,5 @@
 import React, { createContext, useState, useCallback, useRef, useEffect } from 'react';
-import { Message, Settings, Conversation, MessageRole, UploadedFile, History, Part, SearchMode, AppContextType, ApiKey } from '../types';
+import { Message, Settings, Conversation, MessageRole, UploadedFile, History, Part, SearchMode, AppContextType } from '../types';
 import useLocalStorage from '../hooks/useLocalStorage';
 import { INITIAL_MESSAGE, NEXUS_SYSTEM_PROMPT } from '../constants';
 import { getStreamingChatResponse, generateImage, getComponentCategorySuggestions } from '../services/geminiService';
@@ -19,8 +19,7 @@ const DEFAULT_SETTINGS: Settings = {
   speechRate: 1,
   speechPitch: 1.1,
   coreMemory: '',
-  apiKeys: [],
-  activeApiKeyId: null,
+  voiceEnabled: true,
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -272,22 +271,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     stopGenerationRef.current = true;
   };
 
-  const getActiveApiKey = (): string | null => {
-    const activeKey = settings.apiKeys.find(k => k.id === settings.activeApiKeyId);
-    return activeKey ? activeKey.key : null;
-  };
-
   const handleSendMessage = useCallback(async (prompt: string, files: UploadedFile[]) => {
     if ((!prompt.trim() && files.length === 0) || isLoading) return;
-
-    const activeApiKey = getActiveApiKey();
-    if (!activeApiKey) {
-        const errorMsg = "No active Gemini API Key. Please add and select a key in Configuration.";
-        setError(errorMsg);
-        addMessage({ role: MessageRole.MODEL, text: errorMsg });
-        setSettingsModalOpen(true);
-        return;
-    }
 
     setIsLoading(true);
     setError(null);
@@ -295,18 +280,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
         setPromptFiles([]);
-        const filesToProcess: UploadedFile[] = [];
-        const skippedFiles: string[] = [];
-
-        for (const file of files) {
-            const mimeType = getMimeType(file);
-            if (mimeType !== 'application/octet-stream') {
-                filesToProcess.push(file);
-            } else {
-                console.warn(`Skipping file with unsupported MIME type: ${file.name} (${mimeType})`);
-                skippedFiles.push(file.name);
-            }
-        }
+        const filesToProcess = files; // No more filtering.
 
         let systemInstruction = NEXUS_SYSTEM_PROMPT;
         if (settings.coreMemory && settings.coreMemory.trim().length > 0) {
@@ -349,22 +323,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             });
         }
 
-        let userMessageText = prompt;
-        if (skippedFiles.length > 0) {
-            const skippedMessage = `\n\n(System Note: The following files were skipped as their types are unsupported: ${skippedFiles.join(', ')})`;
-            userMessageText += skippedMessage;
-        }
-        const userMessage: Message = { role: MessageRole.USER, text: userMessageText, files: filesToProcess };
+        const userMessage: Message = { role: MessageRole.USER, text: prompt, files: filesToProcess };
         addMessage(userMessage);
 
         const modelMessage: Message = { role: MessageRole.MODEL, text: '' };
         addMessage(modelMessage);
 
         if (isImageGenerationMode && filesToProcess.length === 0) {
-            const imageUrl = await generateImage(finalPromptText, activeApiKey);
+            const imageUrl = await generateImage(finalPromptText);
             const modelMessageText = `Generated image: ${finalPromptText}`;
             updateLastMessage({ text: modelMessageText, imageUrl });
-            speak(modelMessageText, settings.voiceURI, settings.speechRate, settings.speechPitch);
+            if (settings.voiceEnabled) {
+                speak(modelMessageText, settings.voiceURI, settings.speechRate, settings.speechPitch);
+            }
         } else {
             const history: History[] = messages
                 .slice(0, -2) // Exclude user prompt and empty model response
@@ -387,7 +358,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 });
 
             const useSearch = activeSearchMode !== 'none';
-            const stream = getStreamingChatResponse(apiParts, systemInstruction, history, useSearch, activeApiKey);
+            const stream = getStreamingChatResponse(apiParts, systemInstruction, history, useSearch);
             let fullText = '';
             let finalSources: any[] = [];
             
@@ -400,7 +371,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
             if (fullText) {
                 playSound(settings.notificationSoundURI);
-                speak(fullText, settings.voiceURI, settings.speechRate, settings.speechPitch);
+                if (settings.voiceEnabled ?? true) {
+                    speak(fullText, settings.voiceURI, settings.speechRate, settings.speechPitch);
+                }
             }
         }
     } catch (err) {
@@ -411,7 +384,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         setError(errorMessage);
         updateLastMessage({ text: errorMessage });
-        speak(errorMessage, settings.voiceURI, settings.speechRate, settings.speechPitch);
+        if (settings.voiceEnabled) {
+            speak(errorMessage, settings.voiceURI, settings.speechRate, settings.speechPitch);
+        }
     } finally {
         setIsLoading(false);
         stopGenerationRef.current = false;
@@ -452,12 +427,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   
   const getComponentSuggestions = async (): Promise<string[]> => {
-    const activeKey = getActiveApiKey();
-    if (!activeKey) {
-        console.error("No active Gemini API key for component suggestions.");
-        return [];
-    }
-      
     const relevantMessages = messages
         .slice(-6)
         .map(m => `${m.role === MessageRole.USER ? 'User' : 'Nexus'}: ${m.text}`)
@@ -466,7 +435,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!relevantMessages.trim()) return [];
     
     try {
-        const suggestions = await getComponentCategorySuggestions(relevantMessages, activeKey);
+        const suggestions = await getComponentCategorySuggestions(relevantMessages);
         return suggestions;
     } catch(e) {
         console.error("Error getting component suggestions in context:", e);
@@ -557,7 +526,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     openDeploymentModal,
     submitEvolutionDirective,
     getComponentSuggestions,
-    getActiveApiKey,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

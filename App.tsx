@@ -81,9 +81,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     getVoices().then(setSystemVoices);
-    // Enable voice by default
-    setAuditoryModeOpen(true);
-  }, [setAuditoryModeOpen]);
+  }, []);
   
 
   return (

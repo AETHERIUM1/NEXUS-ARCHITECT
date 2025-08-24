@@ -1,8 +1,5 @@
 import React, { useState, useRef, useContext, useEffect } from 'react';
 import { AppContext } from '../contexts/AppContext';
-import { UploadedFile } from '../types';
-import { fileToDataURL } from '../utils/fileUtils';
-import { decompressArchive } from '../utils/archiveUtils';
 
 const ToolGridButton: React.FC<{ title: string; onClick?: () => void; children: React.ReactNode; isActive?: boolean; disabled?: boolean; }> = ({ title, onClick, children, isActive = false, disabled = false }) => {
     const activeClasses = isActive ? 'bg-cyan-600/30 text-cyan-300' : 'bg-slate-700/50 hover:bg-slate-600/80';
@@ -24,9 +21,7 @@ export const FileUploader: React.FC = () => {
     const {
         setPromptFiles,
         setDataWeaverModalOpen,
-        setIsProcessingFiles,
         isProcessingFiles,
-        isArchiveLibReady,
         setCameraModalOpen,
         setCanvasModalOpen,
         isImageGenerationMode, setIsImageGenerationMode,
@@ -39,9 +34,6 @@ export const FileUploader: React.FC = () => {
     const [isPopoverOpen, setPopoverOpen] = useState(false);
     const popoverRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
-    
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const folderInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -53,41 +45,6 @@ export const FileUploader: React.FC = () => {
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
-
-    const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-        const files = event.target.files;
-        if (!files || files.length === 0) return;
-
-        setIsProcessingFiles(true);
-        try {
-            const newFiles: UploadedFile[] = [];
-            for (const file of Array.from(files)) {
-                const fileName = file.name.toLowerCase();
-                if (fileName.endsWith('.zip') || fileName.endsWith('.rar')) {
-                    try {
-                        const extractedFiles = await decompressArchive(file);
-                        newFiles.push(...extractedFiles);
-                    } catch (err) {
-                        console.error(`Failed to decompress ${file.name}:`, err);
-                    }
-                } else {
-                    const dataUrl = await fileToDataURL(file);
-                    newFiles.push({
-                        name: file.name,
-                        type: file.type,
-                        size: file.size,
-                        data: dataUrl,
-                    });
-                }
-            }
-            setPromptFiles(prev => [...prev, ...newFiles]);
-        } finally {
-            setIsProcessingFiles(false);
-            if (event.target) {
-                event.target.value = '';
-            }
-        }
-    };
     
     const handleScreenshot = async () => {
         try {
@@ -105,7 +62,7 @@ export const FileUploader: React.FC = () => {
                     const dataUrl = canvas.toDataURL('image/png');
                     stream.getTracks().forEach((track: any) => track.stop());
 
-                    const newFile: UploadedFile = {
+                    const newFile = {
                         name: `screenshot-${Date.now()}.png`,
                         type: 'image/png',
                         size: dataUrl.length,
@@ -130,10 +87,6 @@ export const FileUploader: React.FC = () => {
         setActiveSearchMode(prev => prev === mode ? 'none' : mode);
     };
 
-    const archiveToolsDisabled = isProcessingFiles || !isArchiveLibReady;
-    const fileButtonTitle = !isArchiveLibReady ? "Initializing..." : "Upload File";
-    const folderButtonTitle = !isArchiveLibReady ? "Initializing..." : "Upload Folder";
-
     const closePopover = () => setPopoverOpen(false);
 
     return (
@@ -142,7 +95,7 @@ export const FileUploader: React.FC = () => {
                 ref={buttonRef}
                 type="button"
                 onClick={() => setPopoverOpen(prev => !prev)}
-                title="Tools & Attachments"
+                title="More Tools"
                 className={`p-2 rounded-full text-slate-400 bg-slate-700 hover:bg-slate-600 transition-all duration-300 ${isPopoverOpen ? 'rotate-45 bg-cyan-700 text-white' : ''}`}
             >
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -155,8 +108,6 @@ export const FileUploader: React.FC = () => {
                         <div>
                             <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Capture</h4>
                             <div className="grid grid-cols-3 gap-2">
-                                <ToolGridButton title={fileButtonTitle} onClick={() => { fileInputRef.current?.click(); closePopover(); }} disabled={archiveToolsDisabled}><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg></ToolGridButton>
-                                <ToolGridButton title={folderButtonTitle} onClick={() => { folderInputRef.current?.click(); closePopover(); }} disabled={archiveToolsDisabled}><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"></path></svg></ToolGridButton>
                                 <ToolGridButton title="Screenshot" onClick={() => { handleScreenshot(); closePopover(); }} disabled={isProcessingFiles}><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg></ToolGridButton>
                                 <ToolGridButton title="Camera" onClick={() => { setCameraModalOpen(true); closePopover(); }} disabled={isProcessingFiles}><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></ToolGridButton>
                                 <ToolGridButton title="Canvas" onClick={() => { setCanvasModalOpen(true); closePopover(); }} disabled={isProcessingFiles}><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3 16.828V21h4.172l14-14.188z"/><path d="m15 5 6 6"/></svg></ToolGridButton>
@@ -181,22 +132,6 @@ export const FileUploader: React.FC = () => {
                     </div>
                 </div>
             )}
-            <input
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                className="hidden"
-                multiple
-                accept=".zip,.rar,.txt,.html,.css,.js,.json,.xml,.md,.csv,.png,.jpg,.jpeg,.webp,.gif,.svg,.heic,.heif,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.py,.java,.c,.cpp,.h,.cs,.go,.rb,.php,.sh,.ts,.tsx,.jsx,.sql,audio/*,video/*,image/*"
-            />
-             <input
-                type="file"
-                ref={folderInputRef}
-                onChange={handleFileChange}
-                className="hidden"
-                multiple
-                webkitdirectory=""
-            />
         </div>
     );
 };

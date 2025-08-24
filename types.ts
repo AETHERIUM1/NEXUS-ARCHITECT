@@ -44,12 +44,6 @@ export interface VoiceOption {
   lang?: string;
 }
 
-export interface ApiKey {
-  id: string;
-  name: string;
-  key: string;
-}
-
 export interface Settings {
   theme: 'light' | 'dark';
   voiceURI: string | null;
@@ -57,8 +51,7 @@ export interface Settings {
   speechRate: number;
   speechPitch: number;
   coreMemory: string;
-  apiKeys: ApiKey[];
-  activeApiKeyId: string | null;
+  voiceEnabled: boolean;
 }
 
 export interface Conversation {
@@ -237,5 +230,4 @@ export interface AppContextType {
   openDeploymentModal: (code: string) => void;
   submitEvolutionDirective: (type: 'healing' | 'evolution', text: string) => void;
   getComponentSuggestions: () => Promise<string[]>;
-  getActiveApiKey: () => string | null;
 }

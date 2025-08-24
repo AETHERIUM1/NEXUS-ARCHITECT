@@ -22,7 +22,6 @@ const presets = [
 
 
 export const TravelAgentModal: React.FC<TravelAgentModalProps> = ({ isOpen, onClose }) => {
-  const { getActiveApiKey } = useContext(AppContext);
   const [isLoading, setIsLoading] = useState(false);
   const [caption, setCaption] = useState('');
   const [responseText, setResponseText] = useState('');
@@ -48,11 +47,6 @@ export const TravelAgentModal: React.FC<TravelAgentModalProps> = ({ isOpen, onCl
   };
 
   const handlePresetClick = async (prompt: string) => {
-    const apiKey = getActiveApiKey();
-    if (!apiKey) {
-      setError("No active Gemini API Key. Please add and select a key in Configuration.");
-      return;
-    }
     if (isLoading) return;
 
     setIsLoading(true);
@@ -61,7 +55,7 @@ export const TravelAgentModal: React.FC<TravelAgentModalProps> = ({ isOpen, onCl
     setError('');
 
     try {
-      const responseStream = getTravelRecommendationStream(prompt, systemInstructions, apiKey);
+      const responseStream = getTravelRecommendationStream(prompt, systemInstructions);
 
       let accumulatedText = '';
       for await (const chunk of responseStream) {

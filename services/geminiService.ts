@@ -2,12 +2,8 @@ import { GoogleGenAI, Type, FunctionDeclaration } from "@google/genai";
 import { GEMINI_TEXT_MODEL, GEMINI_IMAGE_MODEL } from '../constants';
 import { History, GroundingSource, Part } from "../types";
 
-const getAiInstance = (apiKey: string): GoogleGenAI => {
-    if (!apiKey) {
-        console.error("API Key is missing for Gemini request.");
-        throw new Error("API Key is missing. Please add and select a key in settings.");
-    }
-    return new GoogleGenAI({ apiKey });
+const getAiInstance = (): GoogleGenAI => {
+    return new GoogleGenAI({ apiKey: process.env.API_KEY });
 };
 
 interface StreamChunk {
@@ -15,9 +11,9 @@ interface StreamChunk {
   sources?: GroundingSource[];
 }
 
-export async function* getStreamingChatResponse(parts: Part[], systemInstruction: string, history: History[], useSearch: boolean, apiKey: string): AsyncGenerator<StreamChunk> {
+export async function* getStreamingChatResponse(parts: Part[], systemInstruction: string, history: History[], useSearch: boolean): AsyncGenerator<StreamChunk> {
   try {
-    const aiInstance = getAiInstance(apiKey);
+    const aiInstance = getAiInstance();
     const contents = [...history, { role: 'user' as const, parts }];
 
     const config: any = {
@@ -58,9 +54,9 @@ export async function* getStreamingChatResponse(parts: Part[], systemInstruction
   }
 }
 
-export async function generateImage(prompt: string, apiKey: string): Promise<string> {
+export async function generateImage(prompt: string): Promise<string> {
   try {
-    const aiInstance = getAiInstance(apiKey);
+    const aiInstance = getAiInstance();
     const response = await aiInstance.models.generateImages({
       model: GEMINI_IMAGE_MODEL,
       prompt: `A high-resolution, cinematic, professional photograph of: ${prompt}`,
@@ -86,7 +82,7 @@ export async function generateImage(prompt: string, apiKey: string): Promise<str
   }
 }
 
-export async function getComponentCategorySuggestions(conversationText: string, apiKey: string): Promise<string[]> {
+export async function getComponentCategorySuggestions(conversationText: string): Promise<string[]> {
     const categories = ['Navigation', 'Cards', 'Forms', 'Buttons', 'Data Display', 'Overlays', 'Feedback', 'Layout'];
     const systemInstruction = `You are a UI/UX expert helping a developer. Analyze the following conversation excerpt and identify which UI component categories are most relevant to the user's current task. The user is looking for components in a marketplace.
 
@@ -95,7 +91,7 @@ export async function getComponentCategorySuggestions(conversationText: string, 
     Based on the conversation, return a JSON array of category names, ordered from most relevant to least relevant. Only include categories from the provided list. If no specific category is relevant, return an empty array or categories you think are generally useful.`;
     
     try {
-        const aiInstance = getAiInstance(apiKey);
+        const aiInstance = getAiInstance();
         const response = await aiInstance.models.generateContent({
             model: GEMINI_TEXT_MODEL,
             contents: [{ role: 'user', parts: [{ text: conversationText }] }],
@@ -125,9 +121,9 @@ export async function getComponentCategorySuggestions(conversationText: string, 
 }
 
 
-export async function* getTravelRecommendationStream(prompt: string, systemInstruction: string, apiKey: string): AsyncGenerator<any> {
+export async function* getTravelRecommendationStream(prompt: string, systemInstruction: string): AsyncGenerator<any> {
     try {
-        const aiInstance = getAiInstance(apiKey);
+        const aiInstance = getAiInstance();
         const recommendPlaceFunctionDeclaration: FunctionDeclaration = {
             name: 'recommendPlace',
             parameters: {

@@ -3,6 +3,8 @@ import { AppContext } from '../contexts/AppContext';
 import { UploadedFile } from '../types';
 import { StopButton } from './StopButton';
 import { FileUploader } from './FileUploader';
+import { fileToDataURL } from '../utils/fileUtils';
+import { decompressArchive } from '../utils/archiveUtils';
 
 const SendIcon = () => (
     <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -17,6 +19,18 @@ const SpinnerIcon = () => (
     </svg>
 );
 
+const IconButton: React.FC<{ title: string; onClick?: () => void; children: React.ReactNode; disabled?: boolean; }> = ({ title, onClick, children, disabled = false }) => (
+    <button
+        type="button"
+        onClick={onClick}
+        title={title}
+        disabled={disabled}
+        className="p-2 rounded-full text-slate-400 hover:bg-slate-600 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+        {children}
+    </button>
+);
+
 
 export const PromptInput: React.FC<{ onSend: (prompt: string, files: UploadedFile[]) => void; }> = ({ onSend }) => {
     const { 
@@ -25,11 +39,15 @@ export const PromptInput: React.FC<{ onSend: (prompt: string, files: UploadedFil
         promptFiles, 
         setPromptFiles, 
         isProcessingFiles,
+        setIsProcessingFiles,
+        isArchiveLibReady,
         isDeepThoughtMode,
         activeSearchMode 
     } = useContext(AppContext);
     const [prompt, setPrompt] = useState('');
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const folderInputRef = useRef<HTMLInputElement>(null);
 
     const handleSend = () => {
         if (prompt.trim() || promptFiles.length > 0) {
@@ -42,6 +60,41 @@ export const PromptInput: React.FC<{ onSend: (prompt: string, files: UploadedFil
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSend();
+        }
+    };
+    
+    const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const files = event.target.files;
+        if (!files || files.length === 0) return;
+
+        setIsProcessingFiles(true);
+        try {
+            const newFiles: UploadedFile[] = [];
+            for (const file of Array.from(files)) {
+                const fileName = file.name.toLowerCase();
+                if (isArchiveLibReady && (fileName.endsWith('.zip') || fileName.endsWith('.rar'))) {
+                    try {
+                        const extractedFiles = await decompressArchive(file);
+                        newFiles.push(...extractedFiles);
+                    } catch (err) {
+                        console.error(`Failed to decompress ${file.name}:`, err);
+                    }
+                } else {
+                    const dataUrl = await fileToDataURL(file);
+                    newFiles.push({
+                        name: file.name,
+                        type: file.type,
+                        size: file.size,
+                        data: dataUrl,
+                    });
+                }
+            }
+            setPromptFiles(prev => [...prev, ...newFiles]);
+        } finally {
+            setIsProcessingFiles(false);
+            if (event.target) {
+                event.target.value = '';
+            }
         }
     };
 
@@ -58,13 +111,17 @@ export const PromptInput: React.FC<{ onSend: (prompt: string, files: UploadedFil
             textareaRef.current.focus();
         }
     }, [isLoading, isProcessingFiles]);
+    
+    const archiveToolsDisabled = isProcessingFiles || !isArchiveLibReady;
+    const fileButtonTitle = !isArchiveLibReady ? "Initializing Archive Tools..." : "Upload Files";
+    const folderButtonTitle = !isArchiveLibReady ? "Initializing Archive Tools..." : "Upload Folder";
 
     return (
         <div className="bg-slate-800 rounded-xl p-2 border border-slate-700 shadow-lg relative">
             {isProcessingFiles && (
                 <div className="flex items-center gap-2 p-2 text-sm text-slate-400 border-b border-slate-700 animate-pulse">
                     <SpinnerIcon />
-                    <span>Decompressing archive...</span>
+                    <span>Processing files...</span>
                 </div>
             )}
             {promptFiles.length > 0 && (
@@ -109,6 +166,16 @@ export const PromptInput: React.FC<{ onSend: (prompt: string, files: UploadedFil
                 </div>
             )}
             <div className="flex items-end gap-2 p-2">
+                <IconButton title={fileButtonTitle} onClick={() => fileInputRef.current?.click()} disabled={isProcessingFiles}>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fillRule="evenodd" d="M15.621 4.379a2.25 2.25 0 01.022 3.165l-5.25 5.25a.75.75 0 01-1.06-1.06l5.25-5.25a.75.75 0 00-1.06-1.06l-5.25 5.25a2.25 2.25 0 003.182 3.182l5.25-5.25a.75.75 0 011.06 1.06l-5.25 5.25a3.75 3.75 0 11-5.303-5.303l5.25-5.25a.75.75 0 001.06-1.06z" clipRule="evenodd" />
+                    </svg>
+                </IconButton>
+                 <IconButton title={folderButtonTitle} onClick={() => folderInputRef.current?.click()} disabled={archiveToolsDisabled}>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" />
+                    </svg>
+                </IconButton>
                 <FileUploader />
                 <textarea
                     ref={textareaRef}
@@ -128,6 +195,21 @@ export const PromptInput: React.FC<{ onSend: (prompt: string, files: UploadedFil
                     </button>
                  )}
             </div>
+             <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                className="hidden"
+                multiple
+            />
+             <input
+                type="file"
+                ref={folderInputRef}
+                onChange={handleFileChange}
+                className="hidden"
+                multiple
+                webkitdirectory=""
+            />
              <style>{`
                 @keyframes fadeInUp { 
                     from { opacity: 0; transform: translateY(10px); } 
