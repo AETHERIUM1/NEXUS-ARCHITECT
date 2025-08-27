@@ -3,12 +3,33 @@ import { AppContext } from '../contexts/AppContext';
 import { exportToMarkdown, exportConversationsToJson, exportSingleConversationToJson, importFromMarkdown } from '../utils/export';
 import { Conversation } from '../types';
 
+const RenameIcon: React.FC = () => (
+    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+        <path d="M17.414 2.586a2 2 0 00-2.828 0L7 10.172V13h2.828l7.586-7.586a2 2 0 000-2.828z" />
+        <path fillRule="evenodd" d="M2 6a2 2 0 012-2h4a1 1 0 010 2H4v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" clipRule="evenodd" />
+    </svg>
+);
+
 export const ConversationManager: React.FC = () => {
-    const { conversations, currentConversationId, createNewConversation, loadConversation, deleteConversation, messages, importConversations } = useContext(AppContext);
+    const { 
+        conversations, 
+        currentConversationId, 
+        createNewConversation, 
+        loadConversation, 
+        deleteConversation, 
+        renameConversation, 
+        messages, 
+        importConversations 
+    } = useContext(AppContext);
+    
     const [isOpen, setIsOpen] = useState(false);
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [editingTitle, setEditingTitle] = useState('');
+    
     const dropdownRef = useRef<HTMLDivElement>(null);
     const importFileInputRef = useRef<HTMLInputElement>(null);
     const importMarkdownInputRef = useRef<HTMLInputElement>(null);
+    const renameInputRef = useRef<HTMLInputElement>(null);
 
     const sortedConversations = [...conversations].sort((a, b) => b.lastModified - a.lastModified);
 
@@ -22,15 +43,45 @@ export const ConversationManager: React.FC = () => {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    useEffect(() => {
+        if (editingId && renameInputRef.current) {
+            renameInputRef.current.focus();
+            renameInputRef.current.select();
+        }
+    }, [editingId]);
+
     const handleCreateNew = () => {
         createNewConversation();
         setIsOpen(false);
     };
 
     const handleLoad = (id: string) => {
+        if (editingId === id) return; // Don't switch convo while editing title
         loadConversation(id);
         setIsOpen(false);
     };
+    
+    const handleRenameStart = (conv: Conversation) => {
+        setEditingId(conv.id);
+        setEditingTitle(conv.title);
+    };
+
+    const handleRenameConfirm = () => {
+        if (editingId && editingTitle.trim()) {
+            renameConversation(editingId, editingTitle.trim());
+        }
+        setEditingId(null);
+    };
+
+    const handleRenameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            handleRenameConfirm();
+        } else if (e.key === 'Escape') {
+            setEditingId(null);
+        }
+    };
+
 
     const handleExport = () => {
         const currentTitle = conversations.find(c => c.id === currentConversationId)?.title || 'Untitled Conversation';
@@ -137,12 +188,25 @@ export const ConversationManager: React.FC = () => {
                     <div className="p-2 max-h-60 overflow-y-auto">
                         {sortedConversations.map(conv => (
                             <div key={conv.id} className={`group flex items-center justify-between p-2 rounded-md text-sm transition-colors ${currentConversationId === conv.id ? 'bg-cyan-600/50' : 'hover:bg-slate-700/80 dark:hover:bg-slate-700/80 light:hover:bg-slate-100'}`}>
-                                <button onClick={() => handleLoad(conv.id)} className="flex-grow text-left truncate">
-                                    {conv.title}
-                                </button>
+                                {editingId === conv.id ? (
+                                    <input
+                                        ref={renameInputRef}
+                                        type="text"
+                                        value={editingTitle}
+                                        onChange={(e) => setEditingTitle(e.target.value)}
+                                        onBlur={handleRenameConfirm}
+                                        onKeyDown={handleRenameKeyDown}
+                                        className="flex-grow bg-slate-600 text-white p-1 -m-1 rounded-md text-sm outline-none ring-2 ring-cyan-500"
+                                    />
+                                ) : (
+                                    <button onClick={() => handleLoad(conv.id)} className="flex-grow text-left truncate">
+                                        {conv.title}
+                                    </button>
+                                )}
                                 <div className="flex items-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <button title="Rename Session" onClick={(e) => { e.stopPropagation(); handleRenameStart(conv); }} className="p-1 hover:text-white"><RenameIcon /></button>
                                     <button title="Export Session" onClick={(e) => { e.stopPropagation(); exportSingleConversationToJson(conv); }} className="p-1 hover:text-white"><svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path d="M10.757 16.97l3.328-3.329a1 1 0 000-1.414l-3.328-3.329a1 1 0 00-1.414 1.414l1.62 1.62H5a1 1 0 100 2h5.963l-1.62 1.621a1 1 0 001.414 1.414zM16 3a1 1 0 011 1v12a1 1 0 11-2 0V4a1 1 0 011-1z" /></svg></button>
-                                    <button title="Delete Session" onClick={(e) => { e.stopPropagation(); deleteConversation(conv.id); }} className="p-1 hover:text-red-400"><svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm4 0a1 1 0 012 0v6a1 1 0 11-2 0V8z" clipRule="evenodd" /></svg></button>
+                                    <button title="Delete Session" onClick={(e) => { e.stopPropagation(); if(confirm('Are you sure you want to delete this session?')) { deleteConversation(conv.id); } }} className="p-1 hover:text-red-400"><svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm4 0a1 1 0 012 0v6a1 1 0 11-2 0V8z" clipRule="evenodd" /></svg></button>
                                 </div>
                             </div>
                         ))}
